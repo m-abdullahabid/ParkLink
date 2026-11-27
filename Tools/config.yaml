@@ -1,0 +1,63 @@
+# ParkLink Tools - shared configuration (simulator + bridge + dev broker).
+# Override with:  python -m <module> --config my_config.yaml
+
+mqtt:
+  host: localhost
+  port: 1883
+  topic_prefix: parklink/raw        # topics: parklink/raw/<type>/<deviceId>
+  client_id_prefix: parklink
+
+bridge:
+  host: 0.0.0.0                     # listen on all interfaces (Unreal may run on another PC)
+  port: 8765                        # ws://localhost:8765/ws  +  REST on http://localhost:8765
+  db_path: bridge/parklink_history.db
+  overstay_check_seconds: 5
+
+# Demo clock. 1.0 = real time. 10.0 = one real minute is ten simulated minutes
+# (a 3 h overstay then happens after 18 real minutes; press 'v' in the simulator to force one).
+# Used by BOTH simulator and bridge, so keep it in this shared file.
+clock:
+  speed: 10.0
+
+rules:
+  co_warning_ppm: 35
+  co_alarm_ppm: 70
+  overstay_minutes: 180             # in simulated minutes
+
+simulator:
+  seed: null                        # set an int for repeatable runs
+  floors:
+    - id: B1
+      bays: 60
+      zones: [ZoneA, ZoneB, ZoneC, ZoneD]
+      co_sensors: 4
+      cameras: 4
+      panic_buttons: 1
+    - id: GF
+      bays: 60
+      zones: [ZoneA, ZoneB, ZoneC, ZoneD]
+      co_sensors: 2
+      cameras: 4
+      panic_buttons: 1
+  gate_floor: GF                    # where GATE-IN / GATE-OUT / LPR-IN / LPR-OUT live
+  target_occupancy: 0.55            # fraction occupied at start; arrivals steer towards it
+  arrivals_per_minute: 8            # average, per REAL minute (scaled up/down to hold target)
+  drive_to_bay_seconds: [3, 8]      # real seconds between gate and bay
+  gate_open_seconds: 3
+  # Dwell time in SIMULATED minutes (scaled by clock.speed)
+  dwell_minutes: [20, 150]
+  overstay_chance: 0.05             # chance a car stays 200-300 sim minutes
+  co_publish_seconds: 5
+  co_baseline_ppm: [6, 14]
+  co_random_spike_chance: 0.0       # per sensor per publish; >0 adds unscripted spikes
+  co_spike_ppm: [95, 140]
+  co_spike_hold_seconds: 45         # spike holds, then decays back to baseline
+  panic_hold_seconds: 60            # panic auto-releases after this (or press 'r')
+  heartbeat_seconds: 30             # re-publish cameras/gates/panic as alive
+  plate_cities: [LEA, LEB, LEC, LED, LHR, ISB, RIK, KHI, FSD, MUL, GRW, SKT]
+  cctv:
+    rtsp_base: rtsp://localhost:8554
+    hls_base: http://localhost:8888
+    webrtc_base: http://localhost:8889
+    default_path: parking           # every camera shows this stream unless mapped below
+    paths: {}                       # e.g. { B1-CAM-001: b1cam1 }

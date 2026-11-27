@@ -1,0 +1,42 @@
+# ---------- Unreal Engine ----------
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/
+.vs/
+.vscode/
+.idea/
+*.sln
+*.slnx
+*.VC.db
+*.VC.opendb
+*.opensdf
+*.sdf
+*.suo
+*.pdb
+*.ipch
+
+# Plugins build output
+Plugins/**/Binaries/
+Plugins/**/Intermediate/
+
+# ---------- Python (Tools/) ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# SQLite history
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# MediaMTX binary + large sample videos (download locally, see Tools/README.md)
+Tools/mediamtx/mediamtx.exe
+Tools/mediamtx/*.mp4
+
+# ---------- OS ----------
+Thumbs.db
+.DS_Store
