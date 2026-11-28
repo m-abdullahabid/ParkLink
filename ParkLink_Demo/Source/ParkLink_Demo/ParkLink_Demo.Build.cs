@@ -21,10 +21,18 @@ public class ParkLink_Demo : ModuleRules
 			"Slate"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		// ParkLink: live link to the bridge (WebSocket + JSON) and Project Settings page
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"WebSockets",
+			"Json",
+			"JsonUtilities",
+			"DeveloperSettings",
+			"SlateCore"
+		});
 
 		PublicIncludePaths.AddRange(new string[] {
 			"ParkLink_Demo",
+			"ParkLink_Demo/ParkLink",
 			"ParkLink_Demo/Variant_Platforming",
 			"ParkLink_Demo/Variant_Platforming/Animation",
 			"ParkLink_Demo/Variant_Combat",
