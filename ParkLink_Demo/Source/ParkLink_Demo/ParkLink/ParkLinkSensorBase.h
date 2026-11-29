@@ -123,6 +123,30 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintPure, Category = "ParkLink")
 	FText GetInfoText() const;
 
+	/** Show / hide the floating labels. */
+	UFUNCTION(BlueprintCallable, Category = "ParkLink")
+	virtual void SetLabelsVisible(bool bVisible);
+
+	/** Label text height (cm) when the camera is close. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Labels")
+	float LabelWorldSize = 40.f;
+
+	/** Labels grow with camera distance (to stay readable) up to this factor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Labels")
+	float LabelMaxScale = 3.f;
+
+	/** Distance (cm) at which labels start growing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Labels")
+	float LabelScaleStartDistance = 1200.f;
+
+	/** Turn the labels towards the camera and size them for its distance. MaxDistance > 0 hides labels further away;
+	 *  bOnShownFloor = false hides them (devices on other floors). Called every frame by AParkLinkPlayerController. */
+	virtual void FaceCamera(const FVector& CameraLocation, float MaxDistance, bool bOnShownFloor = true);
+
+	/** Floor prefix of DeviceId ("B1-BAY-001" -> "B1"). */
+	UFUNCTION(BlueprintPure, Category = "ParkLink")
+	FString GetFloorId() const;
+
 	/** Point the camera at this (world location). */
 	UFUNCTION(BlueprintNativeEvent, BlueprintPure, Category = "ParkLink")
 	FVector GetFocusLocation() const;
@@ -160,6 +184,11 @@ protected:
 
 	bool bSelected = false;
 	bool bHovered = false;
+	bool bLabelsVisible = true;
+	float LabelHoverBoost = 1.f;
+
+	/** Rotate one text component to face the camera and scale it for distance. Returns the distance. */
+	float OrientLabel(UTextRenderComponent* Text, const FVector& CameraLocation, float BaseSize) const;
 	bool bPulsing = false;
 	FLinearColor CurrentStatusColor = FLinearColor::Gray;
 	float PulseTime = 0.f;

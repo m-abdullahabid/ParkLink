@@ -106,6 +106,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ParkLink")
 	int32 GetRegisteredSensorCount() const { return Sensors.Num(); }
 
+	/** Every registered device actor. */
+	UFUNCTION(BlueprintPure, Category = "ParkLink")
+	TArray<AParkLinkSensorBase*> GetSensors() const;
+
 	// --------------------------------------------------------------- selection
 
 	UFUNCTION(BlueprintCallable, Category = "ParkLink")

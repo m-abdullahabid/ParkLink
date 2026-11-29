@@ -35,11 +35,12 @@ void AParkLinkCameraPawn::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Frame the layout (works even before the builder has spawned anything).
+	// Frame one floor of the building (works even before the builder has spawned anything).
 	FBox Bounds(ForceInit);
-	for (TActorIterator<AParkLinkLayoutBuilder> It(GetWorld()); It; ++It)
+	AParkLinkLayoutBuilder* Builder = AParkLinkLayoutBuilder::Find(this);
+	if (Builder)
 	{
-		Bounds += It->GetLayoutBounds();
+		Bounds += Builder->GetLayoutBounds();
 	}
 	for (TActorIterator<AParkLinkSensorBase> It(GetWorld()); It; ++It)
 	{
@@ -47,15 +48,23 @@ void AParkLinkCameraPawn::BeginPlay()
 	}
 	if (Bounds.IsValid)
 	{
-		OverviewLocation = FVector(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Min.Z);
 		const float Extent = FMath::Max(Bounds.GetExtent().X, Bounds.GetExtent().Y);
-		OverviewDistance = FMath::Clamp(Extent * 2.2f, MinDistance, MaxDistance);
+		OverviewDistance = FMath::Clamp(Extent * 2.4f, MinDistance, MaxDistance);
+		OverviewLocation = FVector(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Min.Z);
 	}
 	else
 	{
 		OverviewLocation = GetActorLocation();
 	}
-	SetActorLocation(OverviewLocation);
+	if (Builder)
+	{
+		const TArray<FString> Floors = Builder->GetFloorIdsBottomToTop();
+		if (Floors.Num() > 0)
+		{
+			OverviewLocation = Builder->GetFloorCenter(Floors.Last()); // start on the top floor
+		}
+	}
+	SetActorLocationAndRotation(OverviewLocation, FRotator::ZeroRotator); // the view yaw lives on the spring arm
 	Distance = OverviewDistance;
 	ApplyView();
 
@@ -94,13 +103,22 @@ void AParkLinkCameraPawn::FlyToSensor(AParkLinkSensorBase* Sensor, float Duratio
 
 void AParkLinkCameraPawn::FlyToOverview(float Duration)
 {
-	FlyTo(OverviewLocation, OverviewDistance, Duration);
+	FVector Target = OverviewLocation;
+	if (AParkLinkLayoutBuilder* Builder = AParkLinkLayoutBuilder::Find(this))
+	{
+		Target = Builder->GetFloorCenter(Builder->GetFocusedFloor());
+	}
+	FlyTo(Target, OverviewDistance, Duration);
 }
 
 void AParkLinkCameraPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	HandleInput(DeltaSeconds);
+	if (bAutoOrbit)
+	{
+		Yaw += AutoOrbitSpeed * DeltaSeconds;
+	}
 
 	if (bFlying)
 	{

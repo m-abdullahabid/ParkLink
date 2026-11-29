@@ -30,6 +30,15 @@ def main() -> None:
             log(f"Removing template actor {actor.get_actor_label()}")
             actor_sub.destroy_actor(actor)
 
+    # Slightly darker exposure so asphalt reads as dark and the white markings pop.
+    ppv = actor_sub.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 0))
+    ppv.set_actor_label("ParkLinkPostProcess")
+    ppv.set_editor_property("unbound", True)
+    settings = ppv.get_editor_property("settings")
+    settings.set_editor_property("override_auto_exposure_bias", True)
+    settings.set_editor_property("auto_exposure_bias", -0.7)
+    ppv.set_editor_property("settings", settings)
+
     builder = actor_sub.spawn_actor_from_class(unreal.ParkLinkLayoutBuilder, unreal.Vector(0, 0, 0))
     builder.set_actor_label("ParkLinkLayoutBuilder")
     builder.build_layout()

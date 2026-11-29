@@ -40,3 +40,6 @@ Tools/mediamtx/*.mp4
 # ---------- OS ----------
 Thumbs.db
 .DS_Store
+
+# Demo recordings (large)
+Recordings/

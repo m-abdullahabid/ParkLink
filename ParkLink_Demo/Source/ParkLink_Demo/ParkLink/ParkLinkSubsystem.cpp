@@ -476,3 +476,17 @@ void UParkLinkSubsystem::SelectSensor(AParkLinkSensorBase* Sensor)
 	}
 	OnSensorSelected.Broadcast(Sensor);
 }
+
+TArray<AParkLinkSensorBase*> UParkLinkSubsystem::GetSensors() const
+{
+	TArray<AParkLinkSensorBase*> Out;
+	Out.Reserve(Sensors.Num());
+	for (const TPair<FString, TWeakObjectPtr<AParkLinkSensorBase>>& Pair : Sensors)
+	{
+		if (AParkLinkSensorBase* Sensor = Pair.Value.Get())
+		{
+			Out.Add(Sensor);
+		}
+	}
+	return Out;
+}

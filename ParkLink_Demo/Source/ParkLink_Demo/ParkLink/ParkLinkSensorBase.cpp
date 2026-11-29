@@ -50,6 +50,8 @@ AParkLinkSensorBase::AParkLinkSensorBase()
 	Label->SetTextRenderColor(FColor::White);
 	Label->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Label->SetCastShadow(false);
+	// Rotation is set in world space every frame to face the camera (see FaceCamera).
+	Label->SetUsingAbsoluteRotation(true);
 
 	ColorMaterial = LoadObject<UMaterialInterface>(nullptr, ParkLinkAssets::BasicMaterial);
 	LampMaterial = LoadObject<UMaterialInterface>(nullptr, ParkLinkAssets::EmissiveMaterial);
@@ -287,10 +289,10 @@ void AParkLinkSensorBase::SetSelected(bool bNewSelected)
 
 void AParkLinkSensorBase::OnHoverChanged_Implementation(bool bNowHovered)
 {
+	LabelHoverBoost = (bNowHovered || bSelected) ? 1.4f : 1.f;
 	if (Label)
 	{
 		Label->SetTextRenderColor(bNowHovered || bSelected ? FColor(255, 220, 80) : FColor::White);
-		Label->SetWorldSize(bNowHovered || bSelected ? 60.f : 40.f);
 	}
 }
 
@@ -333,4 +335,45 @@ FText AParkLinkSensorBase::GetInfoText_Implementation() const
 FVector AParkLinkSensorBase::GetFocusLocation_Implementation() const
 {
 	return GetActorLocation();
+}
+
+void AParkLinkSensorBase::SetLabelsVisible(bool bVisible)
+{
+	bLabelsVisible = bVisible;
+	if (Label)
+	{
+		Label->SetVisibility(bVisible);
+	}
+}
+
+float AParkLinkSensorBase::OrientLabel(UTextRenderComponent* Text, const FVector& CameraLocation, float BaseSize) const
+{
+	const FVector ToCamera = CameraLocation - Text->GetComponentLocation();
+	const float Distance = ToCamera.Size();
+	// Text renders facing +X, so point +X at the camera.
+	Text->SetWorldRotation(ToCamera.Rotation());
+	const float Scale = FMath::Clamp(Distance / FMath::Max(1.f, LabelScaleStartDistance), 1.f, FMath::Max(1.f, LabelMaxScale));
+	Text->SetWorldSize(BaseSize * Scale * LabelHoverBoost);
+	return Distance;
+}
+
+FString AParkLinkSensorBase::GetFloorId() const
+{
+	FString Floor;
+	return DeviceId.Split(TEXT("-"), &Floor, nullptr) ? Floor : FString();
+}
+
+void AParkLinkSensorBase::FaceCamera(const FVector& CameraLocation, float MaxDistance, bool bOnShownFloor)
+{
+	if (!Label || IsHidden())
+	{
+		return;
+	}
+	const float Distance = OrientLabel(Label, CameraLocation, LabelWorldSize);
+	const bool bInRange = MaxDistance <= 0.f || Distance <= MaxDistance || bSelected || bHovered;
+	const bool bShow = bLabelsVisible && bInRange && bOnShownFloor;
+	if (Label->IsVisible() != bShow)
+	{
+		Label->SetVisibility(bShow);
+	}
 }

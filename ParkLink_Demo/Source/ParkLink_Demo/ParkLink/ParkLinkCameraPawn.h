@@ -1,7 +1,7 @@
 // ParkLink - orbit camera for viewing the twin.
 //   WASD / arrows: pan    Q / E: rotate    Mouse wheel: zoom
 //   Right mouse drag: rotate + tilt         Middle mouse drag: pan
-//   F: focus selected device                Home: overview
+//   F: focus selected device                Home: overview of the shown floor
 
 #pragma once
 
@@ -72,9 +72,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ParkLink|Camera")
 	void FlyToSensor(AParkLinkSensorBase* Sensor, float Duration = 1.0f);
 
-	/** Frame the whole car park. */
+	/** Frame the floor that is currently shown. */
 	UFUNCTION(BlueprintCallable, Category = "ParkLink|Camera")
 	void FlyToOverview(float Duration = 1.0f);
+
+	/** Orbit yaw of the camera (the actor itself never rotates). */
+	UFUNCTION(BlueprintPure, Category = "ParkLink|Camera")
+	float GetViewYaw() const { return Yaw; }
+
+	UFUNCTION(BlueprintCallable, Category = "ParkLink|Camera")
+	void SetViewYaw(float NewYaw) { Yaw = NewYaw; }
+
+	/** Slowly circle the focus point (demo tour / idle showcase). Any pan/zoom input stops it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Camera")
+	bool bAutoOrbit = false;
+
+	/** Degrees per second while auto-orbiting. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Camera")
+	float AutoOrbitSpeed = 5.f;
 
 	virtual void Tick(float DeltaSeconds) override;
 
