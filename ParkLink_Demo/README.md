@@ -40,6 +40,9 @@ walls drop to a low parapet and the roof is removed so you can see in.
 | F | fly to selected device |
 | Home | overview of the shown floor |
 | **V** | **walk inside** (starts in the nearest aisle) |
+| **Enter** | **Find My Car**: type a plate, Enter to search (empty Enter = the suggested plate), Esc to clear |
+| **T** | start / stop the **demo tour** (2:20, captions) |
+| Esc | close the CCTV panel, then the route, then the selection |
 
 **Walk mode** — first person inside the building, full walls and ceiling, all floors present.
 
@@ -52,6 +55,28 @@ walls drop to a low parapet and the roof is removed so you can see in.
 | Left click | select the device in the crosshair (info panel) |
 | `1` / `2` (PageDown / PageUp) | teleport to B1 / GF (or walk down the ramp) |
 | **V** | back to the orbit view, on the floor you were on |
+| Enter | Find My Car (the route is drawn on the floor) |
+
+## Day 3 features
+
+**Alarm flow** — a CO spike or panic press (simulator keys `o` / `p`):
+1. the orbit camera switches to the sensor's floor and flies to it, the info panel opens;
+2. a red translucent pulse expands around the sensor (plus the pulsing status lamp);
+3. the **nearest CCTV on that floor turns towards the incident** and its live feed opens bottom-right,
+   framed red with the reason ("CO alarm at B1-CO-002"). It closes when the alarm clears.
+Overstays stay quiet (amber bay + alarm list only). Turn auto-focus off with `bAutoFocusAlarms` on the controller.
+
+**CCTV feed** — click any camera to see what it sees. By default this is a **virtual feed**: the camera renders
+the twin live with a CCTV look (desaturated, grain, vignette). For real video (MediaMTX HLS) see
+`Tools/mediamtx/README.md` and enable **Project Settings → ParkLink → CCTV → Use Video Streams**.
+
+**Find My Car** — press Enter, type a plate (the box suggests one that is parked right now), Enter.
+The bay is highlighted blue with a marker, the camera flies there, and an animated route is drawn from the
+entrance: along the side lane and aisles, and down the ramp for Basement 1. Esc clears it. Works in walk mode too.
+
+**Demo tour** — press `T` (or run `Tools/record_demo.ps1`, which also drives the simulator and records the
+video with Game Bar): overview → car at the gate → its bay turns red → floors → CO alarm + CCTV →
+Find My Car → walk GF / B1 → panic → closing line.
 
 ## Settings
 
@@ -59,7 +84,7 @@ walls drop to a low parapet and the roof is removed so you can see in.
 
 - `BridgeUrl` — default `ws://127.0.0.1:8765/ws`. Use `127.0.0.1`, **not** `localhost`: Windows may resolve
   `localhost` to IPv6 and the bridge listens on IPv4. If Unreal runs on another PC, use the bridge PC's IP.
-- `bAutoConnect`, `ReconnectDelaySeconds`, `bVerboseLogging`.
+- `bAutoConnect`, `ReconnectDelaySeconds`, `bVerboseLogging`, `bUseVideoStreams` (real CCTV video instead of the virtual feed).
 
 > In `.ini` files, keep URLs in quotes (`BridgeUrl="ws://..."`): unquoted, `//` starts a comment and the URL is cut off.
 
@@ -79,6 +104,7 @@ Log category: `LogParkLink` (connection, snapshot summary, alarms, missing Devic
 | `AParkLinkCOSensor`, `AParkLinkCCTV`, `AParkLinkPanicButton`, `AParkLinkBarrierGate`, `AParkLinkLPRCamera` | The other device types (`ParkLinkDevices.h`). CCTV exposes `GetHlsUrl/GetRtspUrl` for Day 3. Gate arm swings open; LPR flashes and shows the plate. |
 | `AParkLinkLayoutBuilder` | Builds the whole car park: stacked floors (`Floors[].Offset.Z`), a `AParkLinkFloorShell` per floor, ramps between stacked floors, bays/sensors/cameras/panic/gates/LPR with auto IDs (`GF-BAY-001`…). At runtime: `SetFocusedFloor` (cutaway), `SetInteriorMode` (walk mode look), `GetFloorCenter`, `GetFloorSpawnPoint`, `GetNearestAislePoint`. Defaults match `Tools/config.yaml`. |
 | `AParkLinkFloorShell` | One floor's concrete: slab (with ramp hole), full + parapet walls, columns, railings, roof, ceiling light fixtures + 16 point lights, floor name. Instanced cubes with collision. |
+| `AParkLinkRouteLine` | Find My Car route: animated glowing dashes along a polyline + bobbing marker. Route points come from `AParkLinkLayoutBuilder::GetRouteTo`. |
 | `AParkLinkWalker` | First-person character for walk mode (CharacterMovement: walks ramps, collides with walls and cars). Crosshair picking. |
 | `AParkLinkCameraPawn` / `AParkLinkPlayerController` / `AParkLinkHUD` / `AParkLinkGameMode` | Orbit camera; controller (cursor + clicks, floor keys, orbit/walk switch with camera blend); canvas HUD (clickable floor list, alarms, selection, walk crosshair); game mode that wires them up. |
 
@@ -102,7 +128,9 @@ If a level has no ParkLink devices at all, `AParkLinkGameMode` spawns a builder 
 GameMode Override = `ParkLinkGameMode` works.
 
 Building materials live in `Content/ParkLink/Materials` (master `M_PL_Surface` with world-space noise +
-`MI_PL_*` instances). Recreate / retune them with `Scripts/create_parklink_materials.py` (same command as below,
+`MI_PL_*` instances, `M_PL_Glow` for lights and the route, `M_PL_GlowTranslucent` for the alarm pulse).
+Materials used on the building must have **Used with Instanced Static Meshes** ticked, otherwise the game (not the editor)
+shows the default material; the script sets it. Recreate / retune them with `Scripts/create_parklink_materials.py` (same command as below,
 different script). Tweak colours on the `MI_PL_*` instances in the editor.
 
 To regenerate the level from scratch (overwrites it), close the editor and run from `ParkLink_Demo/`:

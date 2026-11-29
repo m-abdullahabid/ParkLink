@@ -8,6 +8,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
 #include "ParkLinkLayoutBuilder.h"
+#include "ParkLinkPlayerController.h"
 #include "ParkLinkSensorBase.h"
 #include "ParkLinkSubsystem.h"
 
@@ -137,6 +138,10 @@ void AParkLinkCameraPawn::HandleInput(float DeltaSeconds)
 	if (!PC)
 	{
 		return;
+	}
+	if (const AParkLinkPlayerController* ParkLinkPC = Cast<AParkLinkPlayerController>(PC); ParkLinkPC && ParkLinkPC->IsTypingPlate())
+	{
+		return; // keyboard is typing a plate
 	}
 
 	// Keyboard pan (relative to camera yaw).

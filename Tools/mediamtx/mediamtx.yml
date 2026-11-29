@@ -1,0 +1,25 @@
+# MediaMTX config for ParkLink's fake CCTV camera.
+# Loops parking.mp4 (put any parking video next to this file) as the "parking" stream:
+#   RTSP   rtsp://localhost:8554/parking
+#   HLS    http://localhost:8888/parking/index.m3u8   <- what Unreal plays (bUseVideoStreams)
+#   WebRTC http://localhost:8889/parking
+# Needs mediamtx.exe and ffmpeg.exe (see README.md in this folder).
+
+logLevel: info
+
+rtsp: yes
+rtspAddress: :8554
+hls: yes
+hlsAddress: :8888
+hlsVariant: mpegts        # plain HLS segments: the most compatible with Unreal's Electra player
+hlsSegmentDuration: 1s
+webrtc: yes
+webrtcAddress: :8889
+rtmp: no
+srt: no
+
+paths:
+  parking:
+    # Publish the looping file into this path when MediaMTX starts.
+    runOnInit: ffmpeg -re -stream_loop -1 -i parking.mp4 -c:v libx264 -preset veryfast -tune zerolatency -g 30 -an -f rtsp rtsp://localhost:$RTSP_PORT/$MTX_PATH
+    runOnInitRestart: yes

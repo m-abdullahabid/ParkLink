@@ -107,10 +107,18 @@ void AParkLinkFloorShell::BeginPlay()
 
 void AParkLinkFloorShell::ApplyFixtureMaterial()
 {
-	if (UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
+	// M_PL_Glow is flagged for instanced meshes (the engine's EmissiveMeshMaterial is not, so the game would
+	// replace it with the default material on these instanced fixtures).
+	UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ParkLink/Materials/M_PL_Glow.M_PL_Glow"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Glow)
 	{
-		UMaterialInstanceDynamic* Dynamic = UMaterialInstanceDynamic::Create(Emissive, this);
-		Dynamic->SetVectorParameterValue(TEXT("Color"), LightColor * 3.f);
+		Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial"));
+	}
+	if (Glow)
+	{
+		UMaterialInstanceDynamic* Dynamic = UMaterialInstanceDynamic::Create(Glow, this);
+		Dynamic->SetVectorParameterValue(TEXT("Color"), LightColor);
+		Dynamic->SetScalarParameterValue(TEXT("Intensity"), 3.f);
 		LightFixtureMesh->SetMaterial(0, Dynamic);
 	}
 }

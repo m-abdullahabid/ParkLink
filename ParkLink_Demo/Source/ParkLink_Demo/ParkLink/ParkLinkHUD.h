@@ -48,6 +48,8 @@ private:
 	void DrawSelection(UParkLinkSubsystem* Subsystem);
 	void DrawWalkOverlay();
 	void DrawHint();
+	void DrawFeedPanel();
+	void DrawFindCar();
 
 	/** Pixels per design unit (resolution * HUDScale). */
 	float S = 1.f;

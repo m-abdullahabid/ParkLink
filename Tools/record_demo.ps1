@@ -4,7 +4,7 @@
   starts Windows Game Bar recording (Win+Alt+R), runs the in-game demo tour (key T) and presses the
   simulator keys at the matching moments. The finished MP4 is copied to <repo>\Recordings\.
 
-  Don't touch the mouse/keyboard while it runs (about 2.5 minutes).
+  Don't touch the mouse/keyboard while it runs (about 3 minutes).
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File Tools\record_demo.ps1
@@ -14,7 +14,7 @@ param(
     [switch]$NoRecord,
     [switch]$Fullscreen,          # default is a 1600x900 window: Game Bar captures windows reliably, borderless fullscreen can freeze
     [string]$EngineDir = "C:\Program Files\Epic Games\UE_5.8",
-    [int]$TourSeconds = 124
+    [int]$TourSeconds = 140
 )
 
 $ErrorActionPreference = "Stop"
@@ -118,7 +118,7 @@ try {
     Write-Step "Tour started"
 
     # Simulator cues, in seconds after the tour starts (keep in sync with ParkLinkTour::Steps in C++).
-    $cues = @( @{ T = 15; K = "c" }, @{ T = 53; K = "o" }, @{ T = 65; K = "r" }, @{ T = 94; K = "p" }, @{ T = 106; K = "r" } )
+    $cues = @( @{ T = 15; K = "c" }, @{ T = 53; K = "o" }, @{ T = 66; K = "r" }, @{ T = 109; K = "p" }, @{ T = 122; K = "r" } )
     foreach ($cue in ($cues | Where-Object { $_.T -lt $TourSeconds })) {
         $wait = $cue.T - ((Get-Date) - $t0).TotalSeconds
         if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]($wait * 1000)) }

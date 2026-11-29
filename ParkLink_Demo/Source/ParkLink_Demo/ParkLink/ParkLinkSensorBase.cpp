@@ -53,6 +53,18 @@ AParkLinkSensorBase::AParkLinkSensorBase()
 	// Rotation is set in world space every frame to face the camera (see FaceCamera).
 	Label->SetUsingAbsoluteRotation(true);
 
+	AlarmPulse = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("AlarmPulse"));
+	AlarmPulse->SetupAttachment(Root);
+	AlarmPulse->SetStaticMesh(LoadEngineMesh(ParkLinkAssets::Sphere));
+	AlarmPulse->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	AlarmPulse->SetCastShadow(false);
+	AlarmPulse->SetVisibility(false);
+	AlarmPulse->SetUsingAbsoluteScale(true);
+	if (UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ParkLink/Materials/M_PL_GlowTranslucent.M_PL_GlowTranslucent"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		AlarmPulse->SetMaterial(0, Glow);
+	}
+
 	ColorMaterial = LoadObject<UMaterialInterface>(nullptr, ParkLinkAssets::BasicMaterial);
 	LampMaterial = LoadObject<UMaterialInterface>(nullptr, ParkLinkAssets::EmissiveMaterial);
 }
@@ -188,6 +200,10 @@ void AParkLinkSensorBase::SetStatusColor(FLinearColor Color, bool bPulse)
 	{
 		SetMeshColor(StatusLamp, Color, true);
 	}
+	if (!bPulse && AlarmPulse)
+	{
+		AlarmPulse->SetVisibility(false);
+	}
 	if (!bPulse && StatusLamp)
 	{
 		StatusLamp->SetRelativeScale3D(FVector(0.25f));
@@ -254,6 +270,7 @@ void AParkLinkSensorBase::Tick(float DeltaSeconds)
 	{
 		StatusLamp->SetRelativeScale3D(FVector(0.25f * (1.f + 0.5f * Pulse)));
 	}
+	UpdateAlarmPulse(DeltaSeconds);
 }
 
 // ------------------------------------------------------------------- interaction
@@ -375,5 +392,44 @@ void AParkLinkSensorBase::FaceCamera(const FVector& CameraLocation, float MaxDis
 	if (Label->IsVisible() != bShow)
 	{
 		Label->SetVisibility(bShow);
+	}
+}
+
+void AParkLinkSensorBase::UpdateAlarmPulse(float DeltaSeconds)
+{
+	if (!AlarmPulse)
+	{
+		return;
+	}
+	const bool bShow = bShowAlarmPulse && bPulsing && IsInAlarm();
+	if (!bShow)
+	{
+		if (AlarmPulse->IsVisible())
+		{
+			AlarmPulse->SetVisibility(false);
+		}
+		return;
+	}
+	if (!AlarmPulseMaterial)
+	{
+		if (UMaterialInterface* Base = AlarmPulse->GetMaterial(0))
+		{
+			AlarmPulseMaterial = UMaterialInstanceDynamic::Create(Base, this);
+			AlarmPulse->SetMaterial(0, AlarmPulseMaterial);
+		}
+	}
+	// Expanding wave: grows from the lamp to AlarmPulseRadius while fading out, then restarts.
+	const float Phase = FMath::Fmod(PulseTime, FMath::Max(0.2f, AlarmPulsePeriod)) / FMath::Max(0.2f, AlarmPulsePeriod);
+	const float Radius = FMath::Lerp(40.f, AlarmPulseRadius, FMath::Sqrt(Phase));
+	AlarmPulse->SetWorldLocation(StatusLamp ? StatusLamp->GetComponentLocation() : GetActorLocation());
+	AlarmPulse->SetWorldScale3D(FVector(Radius / 50.f)); // engine sphere radius is 50 cm
+	if (AlarmPulseMaterial)
+	{
+		AlarmPulseMaterial->SetVectorParameterValue(TEXT("Color"), AlarmColor);
+		AlarmPulseMaterial->SetScalarParameterValue(TEXT("Opacity"), 0.85f * (1.f - Phase));
+	}
+	if (!AlarmPulse->IsVisible())
+	{
+		AlarmPulse->SetVisibility(true);
 	}
 }

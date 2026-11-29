@@ -9,6 +9,10 @@
 #include "ParkLinkPlayerController.generated.h"
 
 class AParkLinkCameraPawn;
+class AParkLinkCCTV;
+class AParkLinkParkingBay;
+class AParkLinkRouteLine;
+class AParkLinkSensorBase;
 class AParkLinkWalker;
 struct FParkLinkAlarm;
 struct FParkLinkDeviceState;
@@ -78,6 +82,53 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ParkLink|Tour")
 	FString GetTourCaption() const { return bTourRunning ? TourCaption : FString(); }
 
+	// ------------------------------------------------------------- CCTV feed panel
+
+	/** Show this camera's feed in the HUD. bAimAtTarget turns the camera towards Target (an incident). */
+	UFUNCTION(BlueprintCallable, Category = "ParkLink|CCTV")
+	void OpenFeed(AParkLinkCCTV* Camera, bool bAimAtTarget, FVector Target);
+
+	UFUNCTION(BlueprintCallable, Category = "ParkLink|CCTV")
+	void CloseFeed();
+
+	UFUNCTION(BlueprintPure, Category = "ParkLink|CCTV")
+	AParkLinkCCTV* GetFeedCamera() const { return FeedCamera.Get(); }
+
+	/** Why the feed is open, e.g. "CO alarm at B1-CO-002" (empty when opened by a click). */
+	UFUNCTION(BlueprintPure, Category = "ParkLink|CCTV")
+	FString GetFeedReason() const { return FeedReason; }
+
+	/** Nearest CCTV on the same floor as Location. */
+	UFUNCTION(BlueprintPure, Category = "ParkLink|CCTV")
+	AParkLinkCCTV* FindNearestCamera(const FVector& Location, const FString& FloorId) const;
+
+	// ------------------------------------------------------------- Find My Car (Enter)
+
+	/** Find a plate: highlight its bay, draw the route from the entrance, fly the camera there. */
+	UFUNCTION(BlueprintCallable, Category = "ParkLink|FindCar")
+	bool FindCar(const FString& Plate);
+
+	UFUNCTION(BlueprintCallable, Category = "ParkLink|FindCar")
+	void ClearFindCar();
+
+	/** True while the plate input box is open (keyboard goes to the box). */
+	UFUNCTION(BlueprintPure, Category = "ParkLink|FindCar")
+	bool IsTypingPlate() const { return bTypingPlate; }
+
+	UFUNCTION(BlueprintPure, Category = "ParkLink|FindCar")
+	FString GetPlateInput() const { return PlateInput; }
+
+	/** Last Find My Car result line (empty when none). */
+	UFUNCTION(BlueprintPure, Category = "ParkLink|FindCar")
+	FString GetFindCarMessage() const { return FindCarMessage; }
+
+	UFUNCTION(BlueprintPure, Category = "ParkLink|FindCar")
+	bool WasFindCarSuccessful() const { return bFindCarFound; }
+
+	/** A plate that is parked right now (shown as a hint in the input box). */
+	UFUNCTION(BlueprintPure, Category = "ParkLink|FindCar")
+	FString GetExamplePlate() const { return ExamplePlate; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void OnPossess(APawn* InPawn) override;
@@ -88,9 +139,18 @@ protected:
 	void RunTourStep(int32 Step);
 	void FocusSensor(class AParkLinkSensorBase* Sensor);
 	void ShowFloorOverview(const FString& FloorId, bool bOrbit);
+	void UpdateLabels();
+	void TickPlateTyping();
+	FString PickExamplePlate(const FString& PreferFloor) const;
 
 	UFUNCTION()
 	void HandleAlarm(const FParkLinkAlarm& Alarm);
+
+	UFUNCTION()
+	void HandleAlarmCleared(const FParkLinkAlarm& Alarm);
+
+	UFUNCTION()
+	void HandleSensorSelected(AParkLinkSensorBase* Sensor);
 
 	UFUNCTION()
 	void HandleDeviceUpdated(const FParkLinkDeviceState& State);
@@ -101,6 +161,25 @@ protected:
 	FString TourCaption;
 	bool bFollowNextParkedCar = false;
 	bool bBoundEvents = false;
+
+	// CCTV
+	TWeakObjectPtr<AParkLinkCCTV> FeedCamera;
+	FString FeedReason;
+	FString FeedAlarmDevice; // feed closes when this device's alarm clears
+
+	// Find My Car
+	bool bTypingPlate = false;
+	FString PlateInput;
+	FString FindCarMessage;
+	bool bFindCarFound = false;
+	FString ExamplePlate;
+	float ExamplePlateAge = 999.f;
+	TWeakObjectPtr<AParkLinkParkingBay> HighlightedBay;
+	FString TourTypingTarget;
+	float TourTypingTime = 0.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AParkLinkRouteLine> RouteLine;
 
 	UPROPERTY(Transient)
 	TObjectPtr<AParkLinkCameraPawn> OrbitPawn;

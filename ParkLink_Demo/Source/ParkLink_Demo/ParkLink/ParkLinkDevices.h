@@ -7,6 +7,11 @@
 #include "ParkLinkSensorBase.h"
 #include "ParkLinkDevices.generated.h"
 
+class UMediaPlayer;
+class UMediaTexture;
+class USceneCaptureComponent2D;
+class UTextureRenderTarget2D;
+
 /** CO sensor: ok (green) / warning (amber) / alarm (red, pulsing). Label shows ppm. */
 UCLASS(Blueprintable)
 class PARKLINK_DEMO_API AParkLinkCOSensor : public AParkLinkSensorBase
@@ -54,8 +59,48 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ParkLink")
 	bool IsOnline() const { return bHasState && CurrentState.Status == TEXT("online"); }
 
+	/** Renders what this camera sees (the virtual feed, used when no real video stream is configured). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ParkLink|Components")
+	TObjectPtr<USceneCaptureComponent2D> FeedCapture;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Feed")
+	FIntPoint FeedResolution = FIntPoint(960, 540);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Feed")
+	float FeedFieldOfView = 85.f;
+
+	/** Start the feed. If bAimAtTarget, the camera turns to look at Target (an incident). */
+	UFUNCTION(BlueprintCallable, Category = "ParkLink|Feed")
+	void StartFeed(bool bAimAtTarget, FVector Target);
+
+	UFUNCTION(BlueprintCallable, Category = "ParkLink|Feed")
+	void StopFeed();
+
+	/** Texture to show in the UI: the video stream when enabled, otherwise the virtual camera render. */
+	UFUNCTION(BlueprintPure, Category = "ParkLink|Feed")
+	UTexture* GetFeedTexture() const;
+
+	UFUNCTION(BlueprintPure, Category = "ParkLink|Feed")
+	bool IsFeedActive() const { return bFeedActive; }
+
+	/** True when showing a real video stream (UParkLinkSettings::bUseVideoStreams). */
+	UFUNCTION(BlueprintPure, Category = "ParkLink|Feed")
+	bool IsShowingStream() const { return bShowingStream; }
+
 protected:
 	virtual void RefreshVisuals() override;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> FeedTarget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMediaPlayer> FeedPlayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMediaTexture> FeedMediaTexture;
+
+	bool bFeedActive = false;
+	bool bShowingStream = false;
 };
 
 /** Panic button on a post. Pulses red while pressed. */

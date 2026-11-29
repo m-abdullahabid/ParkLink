@@ -27,7 +27,8 @@ public class ParkLink_Demo : ModuleRules
 			"Json",
 			"JsonUtilities",
 			"DeveloperSettings",
-			"SlateCore"
+			"SlateCore",
+			"MediaAssets"
 		});
 
 		PublicIncludePaths.AddRange(new string[] {

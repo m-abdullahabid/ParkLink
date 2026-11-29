@@ -3,8 +3,14 @@
 #include "ParkLinkDevices.h"
 
 #include "Components/PointLightComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "MediaPlayer.h"
+#include "MediaTexture.h"
+#include "ParkLinkLog.h"
+#include "ParkLinkSettings.h"
 
 namespace
 {
@@ -61,6 +67,103 @@ AParkLinkCCTV::AParkLinkCCTV()
 	StatusLightIntensity = 300.f;
 	Label->SetRelativeLocation(FVector(0.f, 0.f, 40.f));
 	Label->SetWorldSize(30.f);
+
+	// Virtual CCTV: the body looks along local +Y, tilted down at the floor.
+	FeedCapture = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("FeedCapture"));
+	FeedCapture->SetupAttachment(Root);
+	FeedCapture->SetRelativeLocation(FVector(0.f, 40.f, -5.f));
+	FeedCapture->SetRelativeRotation(FRotator(-28.f, 90.f, 0.f));
+	FeedCapture->bCaptureEveryFrame = false;
+	FeedCapture->bCaptureOnMovement = false;
+	FeedCapture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+	FeedCapture->FOVAngle = FeedFieldOfView;
+	FeedCapture->SetAutoActivate(false);
+	// CCTV look: washed-out colour, grain, vignette.
+	FPostProcessSettings& PP = FeedCapture->PostProcessSettings;
+	PP.bOverride_ColorSaturation = true;
+	PP.ColorSaturation = FVector4(0.35f, 0.35f, 0.35f, 1.f);
+	PP.bOverride_ColorContrast = true;
+	PP.ColorContrast = FVector4(1.15f, 1.15f, 1.15f, 1.f);
+	PP.bOverride_FilmGrainIntensity = true;
+	PP.FilmGrainIntensity = 0.45f;
+	PP.bOverride_VignetteIntensity = true;
+	PP.VignetteIntensity = 0.7f;
+	PP.bOverride_SceneFringeIntensity = true;
+	PP.SceneFringeIntensity = 1.5f;
+	FeedCapture->PostProcessBlendWeight = 1.f;
+}
+
+void AParkLinkCCTV::StartFeed(bool bAimAtTarget, FVector Target)
+{
+	bFeedActive = true;
+
+	// Real stream (MediaMTX HLS) when enabled in Project Settings > ParkLink.
+	const FString Url = GetHlsUrl();
+	if (UParkLinkSettings::Get()->bUseVideoStreams && !Url.IsEmpty())
+	{
+		if (!FeedPlayer)
+		{
+			FeedPlayer = NewObject<UMediaPlayer>(this);
+			FeedPlayer->SetLooping(true);
+			FeedMediaTexture = NewObject<UMediaTexture>(this);
+			FeedMediaTexture->AutoClear = true;
+			FeedMediaTexture->SetMediaPlayer(FeedPlayer);
+			FeedMediaTexture->UpdateResource();
+		}
+		bShowingStream = FeedPlayer->OpenUrl(Url);
+		UE_LOG(LogParkLink, Log, TEXT("%s: opening stream %s (%s)"), *DeviceId, *Url, bShowingStream ? TEXT("ok") : TEXT("failed, using virtual feed"));
+		if (bShowingStream)
+		{
+			return;
+		}
+	}
+
+	// Virtual feed: render the twin from this camera.
+	bShowingStream = false;
+	if (!FeedTarget)
+	{
+		FeedTarget = NewObject<UTextureRenderTarget2D>(this);
+		FeedTarget->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8;
+		FeedTarget->InitAutoFormat(FeedResolution.X, FeedResolution.Y);
+		FeedTarget->UpdateResourceImmediate(true);
+	}
+	FeedCapture->TextureTarget = FeedTarget;
+	FeedCapture->FOVAngle = FeedFieldOfView;
+	if (bAimAtTarget)
+	{
+		// "PTZ": turn towards the incident.
+		FeedCapture->SetWorldRotation((Target - FeedCapture->GetComponentLocation()).Rotation());
+	}
+	else
+	{
+		FeedCapture->SetRelativeRotation(FRotator(-28.f, 90.f, 0.f));
+	}
+	FeedCapture->bCaptureEveryFrame = true;
+	FeedCapture->Activate(true);
+}
+
+void AParkLinkCCTV::StopFeed()
+{
+	bFeedActive = false;
+	if (FeedCapture)
+	{
+		FeedCapture->bCaptureEveryFrame = false;
+		FeedCapture->Deactivate();
+	}
+	if (FeedPlayer)
+	{
+		FeedPlayer->Close();
+	}
+	bShowingStream = false;
+}
+
+UTexture* AParkLinkCCTV::GetFeedTexture() const
+{
+	if (bShowingStream && FeedMediaTexture)
+	{
+		return FeedMediaTexture;
+	}
+	return FeedTarget;
 }
 
 void AParkLinkCCTV::RefreshVisuals()

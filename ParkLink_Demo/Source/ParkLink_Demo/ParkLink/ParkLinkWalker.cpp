@@ -8,6 +8,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "ParkLinkPlayerController.h"
 #include "ParkLinkSensorBase.h"
 #include "ParkLinkSubsystem.h"
 
@@ -52,6 +53,10 @@ void AParkLinkWalker::HandleInput(float DeltaSeconds)
 	if (!PC)
 	{
 		return;
+	}
+	if (const AParkLinkPlayerController* ParkLinkPC = Cast<AParkLinkPlayerController>(PC); ParkLinkPC && ParkLinkPC->IsTypingPlate())
+	{
+		return; // keyboard is typing a plate
 	}
 
 	// Mouse look: edit the control rotation directly (independent of legacy input scales).

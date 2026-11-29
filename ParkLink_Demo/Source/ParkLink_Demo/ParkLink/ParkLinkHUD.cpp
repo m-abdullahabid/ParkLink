@@ -9,6 +9,7 @@
 #include "Engine/Font.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "ParkLinkDevices.h"
 #include "ParkLinkLayoutBuilder.h"
 #include "ParkLinkPlayerController.h"
 #include "ParkLinkSensorBase.h"
@@ -81,6 +82,8 @@ void AParkLinkHUD::DrawHUD()
 	DrawAlarms(Subsystem, Time);
 	DrawSelection(Subsystem);
 	DrawWalkOverlay();
+	DrawFeedPanel();
+	DrawFindCar();
 
 	const AParkLinkPlayerController* PC = Cast<AParkLinkPlayerController>(GetOwningPlayerController());
 	const FString Caption = PC ? PC->GetTourCaption() : FString();
@@ -338,12 +341,110 @@ void AParkLinkHUD::DrawHint()
 	const AParkLinkPlayerController* PC = Cast<AParkLinkPlayerController>(GetOwningPlayerController());
 	const bool bWalk = PC && PC->IsWalkMode();
 	const FString Hint = bWalk
-		? TEXT("WALK   WASD move  |  Mouse look  |  Shift run  |  Click device  |  1 / 2 floor  |  V overview")
-		: TEXT("WASD pan  |  Q/E rotate  |  Right-drag orbit  |  Wheel zoom  |  Click device  |  1 / 2 floor  |  V walk inside");
+		? TEXT("WALK   WASD move  |  Mouse look  |  Shift run  |  Click device  |  1 / 2 floor  |  Enter find car  |  V overview")
+		: TEXT("WASD pan  |  Right-drag orbit  |  Wheel zoom  |  Click device  |  1 / 2 floor  |  Enter find car  |  V walk  |  T tour");
 	const FSlateFontInfo HintFont = Font(SmallSize);
 	const FVector2D Size = Measure(Hint, HintFont);
 	const float X = (Canvas->ClipX - Size.X) * 0.5f;
 	const float Y = Canvas->ClipY - Size.Y - 18.f * S;
 	Panel(X - 14.f * S, Y - 7.f * S, Size.X + 28.f * S, Size.Y + 14.f * S, FLinearColor(0.f, 0.f, 0.f, 0.5f));
 	Text(Hint, X, Y, bWalk ? TextColor : DimColor, HintFont);
+}
+
+// ------------------------------------------------------------------- CCTV panel
+
+void AParkLinkHUD::DrawFeedPanel()
+{
+	const AParkLinkPlayerController* PC = Cast<AParkLinkPlayerController>(GetOwningPlayerController());
+	AParkLinkCCTV* Camera = PC ? PC->GetFeedCamera() : nullptr;
+	UTexture* Texture = Camera ? Camera->GetFeedTexture() : nullptr;
+	if (!Texture)
+	{
+		return;
+	}
+	const FSlateFontInfo HeadFont = Font(BodySize, true);
+	const FSlateFontInfo SmallFont = Font(SmallSize);
+	const float Pad = 10.f * S;
+	const float W = 480.f * S;
+	const float VideoH = W * 9.f / 16.f;
+	const float BarH = Measure(TEXT("A"), HeadFont).Y + Pad;
+	const FString Reason = PC->GetFeedReason();
+	const float ReasonH = Reason.IsEmpty() ? 0.f : Measure(Reason, SmallFont).Y + Pad * 0.6f;
+	const float H = BarH + VideoH + ReasonH;
+	const float X = Canvas->ClipX - W - 20.f * S;
+	const float Y = Canvas->ClipY - H - 130.f * S; // clear of the caption / hint bar
+	const bool bAlarm = !Reason.IsEmpty();
+	const float Time = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.f;
+
+	Panel(X - 3.f * S, Y - 3.f * S, W + 6.f * S, H + 6.f * S, bAlarm ? FLinearColor(0.6f, 0.03f, 0.03f, 0.9f) : FLinearColor(0.02f, 0.03f, 0.05f, 0.9f));
+	// Title bar: camera id + live dot + clock.
+	const bool bBlink = FMath::Fmod(Time, 1.f) < 0.6f;
+	DrawRect(bBlink ? FLinearColor(1.f, 0.1f, 0.1f) : FLinearColor(0.4f, 0.05f, 0.05f), X + Pad, Y + BarH * 0.5f - 5.f * S, 10.f * S, 10.f * S);
+	Text(FString::Printf(TEXT("%s   %s"), *Camera->DeviceId, Camera->IsShowingStream() ? TEXT("LIVE STREAM") : TEXT("LIVE")), X + Pad + 18.f * S, Y + Pad * 0.5f, TextColor, HeadFont);
+	const FString Clock = FDateTime::UtcNow().ToString(TEXT("%Y-%m-%d %H:%M:%S UTC"));
+	const FVector2D ClockSize = Measure(Clock, SmallFont);
+	Text(Clock, X + W - Pad - ClockSize.X, Y + (BarH - ClockSize.Y) * 0.5f, DimColor, SmallFont);
+
+	DrawTexture(Texture, X, Y + BarH, W, VideoH, 0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Opaque);
+	// Camera OSD in the corner of the picture.
+	Text(Camera->CurrentState.Zone, X + Pad, Y + BarH + VideoH - Measure(TEXT("A"), SmallFont).Y - Pad * 0.5f, FLinearColor(1.f, 1.f, 1.f, 0.85f), SmallFont);
+	if (bAlarm)
+	{
+		Text(Reason, X + Pad, Y + BarH + VideoH + Pad * 0.3f, BusyColor, Font(SmallSize, true));
+	}
+}
+
+// ---------------------------------------------------------------- Find My Car
+
+void AParkLinkHUD::DrawFindCar()
+{
+	const AParkLinkPlayerController* PC = Cast<AParkLinkPlayerController>(GetOwningPlayerController());
+	if (!PC)
+	{
+		return;
+	}
+	const bool bTyping = PC->IsTypingPlate();
+	const FString Message = PC->GetFindCarMessage();
+	if (!bTyping && Message.IsEmpty())
+	{
+		return;
+	}
+	const FSlateFontInfo LabelFont = Font(SmallSize, true);
+	const FSlateFontInfo InputFont = Font(TitleSize, true);
+	const FSlateFontInfo SmallFont = Font(SmallSize);
+	const float Pad = 14.f * S;
+	const float Time = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.f;
+
+	FString Line;
+	FString Sub;
+	FLinearColor LineColor = TextColor;
+	if (bTyping)
+	{
+		const bool bCaret = FMath::Fmod(Time, 1.f) < 0.55f;
+		Line = PC->GetPlateInput() + (bCaret ? TEXT("_") : TEXT(" "));
+		Sub = PC->GetExamplePlate().IsEmpty() ? FString(TEXT("Type a plate, Enter to search, Esc to cancel"))
+			: FString::Printf(TEXT("Type a plate (e.g. %s), Enter to search, Esc to cancel"), *PC->GetExamplePlate());
+	}
+	else
+	{
+		Line = Message;
+		LineColor = PC->WasFindCarSuccessful() ? FLinearColor(0.3f, 0.85f, 1.f) : BusyColor;
+		Sub = PC->WasFindCarSuccessful() ? TEXT("Follow the blue route from the entrance  |  Esc to clear") : TEXT("Esc to close");
+	}
+	const FString BoxTitle = TEXT("FIND MY CAR");
+	const FVector2D BoxTitleSize = Measure(BoxTitle, LabelFont);
+	const FVector2D LineSize = Measure(Line, InputFont);
+	const FVector2D SubSize = Measure(Sub, SmallFont);
+	const float W = FMath::Max3(BoxTitleSize.X, FMath::Max(LineSize.X, 260.f * S), SubSize.X) + Pad * 2;
+	const float H = BoxTitleSize.Y + LineSize.Y + SubSize.Y + Pad * 2 + 6.f * S;
+	const float X = (Canvas->ClipX - W) * 0.5f;
+	const float Y = 22.f * S;
+	Panel(X, Y, W, H, FLinearColor(0.01f, 0.03f, 0.06f, 0.9f));
+	DrawRect(FLinearColor(0.1f, 0.6f, 1.f), X, Y, W, 3.f * S);
+	float CY = Y + Pad;
+	Text(BoxTitle, X + Pad, CY, FLinearColor(0.3f, 0.75f, 1.f), LabelFont);
+	CY += BoxTitleSize.Y + 2.f * S;
+	Text(Line, X + Pad, CY, LineColor, InputFont);
+	CY += LineSize.Y + 4.f * S;
+	Text(Sub, X + Pad, CY, DimColor, SmallFont);
 }

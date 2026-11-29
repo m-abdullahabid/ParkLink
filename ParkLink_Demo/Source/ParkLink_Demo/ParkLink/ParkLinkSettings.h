@@ -31,6 +31,11 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Bridge", meta = (ClampMin = "0.5"))
 	float ReconnectDelaySeconds = 2.0f;
 
+	/** Show real CCTV video (the camera's hlsUrl from the bridge, e.g. MediaMTX) instead of the virtual
+	 *  in-engine camera view. Leave off unless a stream is running (see Tools/mediamtx/README.md). */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "CCTV")
+	bool bUseVideoStreams = false;
+
 	/** Log every device update (noisy). */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Debug")
 	bool bVerboseLogging = false;

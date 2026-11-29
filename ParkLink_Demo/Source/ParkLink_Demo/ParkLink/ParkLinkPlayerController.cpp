@@ -6,6 +6,9 @@
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "ParkLinkCameraPawn.h"
+#include "ParkLinkDevices.h"
+#include "ParkLinkParkingBay.h"
+#include "ParkLinkRouteLine.h"
 #include "ParkLinkLayoutBuilder.h"
 #include "ParkLinkLog.h"
 #include "ParkLinkSensorBase.h"
@@ -30,6 +33,8 @@ void AParkLinkPlayerController::BeginPlay()
 	{
 		Subsystem->OnAlarm.AddDynamic(this, &AParkLinkPlayerController::HandleAlarm);
 		Subsystem->OnDeviceUpdated.AddDynamic(this, &AParkLinkPlayerController::HandleDeviceUpdated);
+		Subsystem->OnAlarmCleared.AddDynamic(this, &AParkLinkPlayerController::HandleAlarmCleared);
+		Subsystem->OnSensorSelected.AddDynamic(this, &AParkLinkPlayerController::HandleSensorSelected);
 		bBoundEvents = true;
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("ParkLinkTour")))
@@ -198,6 +203,33 @@ void AParkLinkPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 
+	UpdateLabels();
+	TickTour(DeltaTime);
+
+	// Keep a currently parked plate handy as a hint for the Find My Car box.
+	ExamplePlateAge += DeltaTime;
+	if (ExamplePlateAge > 10.f || ExamplePlate.IsEmpty())
+	{
+		ExamplePlate = PickExamplePlate(FString());
+		ExamplePlateAge = 0.f;
+	}
+
+	// While the plate box is open, the keyboard belongs to it.
+	if (bTypingPlate)
+	{
+		if (TourTypingTarget.IsEmpty())
+		{
+			TickPlateTyping();
+		}
+		return;
+	}
+
+	if (WasInputKeyJustPressed(EKeys::Enter))
+	{
+		bTypingPlate = true;
+		PlateInput.Reset();
+		return;
+	}
 	if (WasInputKeyJustPressed(EKeys::V))
 	{
 		ToggleWalkMode();
@@ -206,7 +238,6 @@ void AParkLinkPlayerController::PlayerTick(float DeltaTime)
 	{
 		bTourRunning ? StopTour() : StartTour();
 	}
-	TickTour(DeltaTime);
 
 	// Floors: 1 = lowest, 2 = next, ...; PageUp / PageDown step.
 	static const FKey NumberKeys[9] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
@@ -229,23 +260,21 @@ void AParkLinkPlayerController::PlayerTick(float DeltaTime)
 	{
 		return;
 	}
-
-	// Billboard labels: face the camera, grow with distance, limited range in walk mode.
-	if (PlayerCameraManager)
-	{
-		const FVector CameraLocation = PlayerCameraManager->GetCameraLocation();
-		const float MaxDistance = bWalkMode ? WalkLabelDistance : 0.f;
-		// Orbit view: only label the floor being shown (lower floors are under its slab).
-		const FString ShownFloor = bWalkMode ? FString() : GetCurrentFloor();
-		for (AParkLinkSensorBase* Sensor : Subsystem->GetSensors())
-		{
-			Sensor->FaceCamera(CameraLocation, MaxDistance, ShownFloor.IsEmpty() || Sensor->GetFloorId() == ShownFloor);
-		}
-	}
-
 	if (WasInputKeyJustPressed(EKeys::Escape))
 	{
-		Subsystem->SelectSensor(nullptr);
+		// Peel back one layer at a time: feed panel, then route, then selection.
+		if (FeedCamera.IsValid())
+		{
+			CloseFeed();
+		}
+		else if (!FindCarMessage.IsEmpty())
+		{
+			ClearFindCar();
+		}
+		else
+		{
+			Subsystem->SelectSensor(nullptr);
+		}
 	}
 
 	// Orbit mode: clicking empty space clears the selection.
@@ -258,6 +287,24 @@ void AParkLinkPlayerController::PlayerTick(float DeltaTime)
 		{
 			Subsystem->SelectSensor(nullptr);
 		}
+	}
+}
+
+void AParkLinkPlayerController::UpdateLabels()
+{
+	UParkLinkSubsystem* Subsystem = UParkLinkSubsystem::Get(this);
+	if (!Subsystem || !PlayerCameraManager)
+	{
+		return;
+	}
+	// Billboard labels: face the camera, grow with distance, limited range in walk mode.
+	const FVector CameraLocation = PlayerCameraManager->GetCameraLocation();
+	const float MaxDistance = bWalkMode ? WalkLabelDistance : 0.f;
+	// Orbit view: only label the floor being shown (lower floors are under its slab).
+	const FString ShownFloor = bWalkMode ? FString() : GetCurrentFloor();
+	for (AParkLinkSensorBase* Sensor : Subsystem->GetSensors())
+	{
+		Sensor->FaceCamera(CameraLocation, MaxDistance, ShownFloor.IsEmpty() || Sensor->GetFloorId() == ShownFloor);
 	}
 }
 
@@ -287,15 +334,231 @@ void AParkLinkPlayerController::FocusSensor(AParkLinkSensorBase* Sensor)
 
 void AParkLinkPlayerController::HandleAlarm(const FParkLinkAlarm& Alarm)
 {
-	if (!bAutoFocusAlarms || bWalkMode || Alarm.Reason == TEXT("overstay"))
+	if (!bAutoFocusAlarms || Alarm.Reason == TEXT("overstay"))
 	{
 		return; // overstays are frequent and quiet: listed in the HUD only
 	}
-	if (UParkLinkSubsystem* Subsystem = UParkLinkSubsystem::Get(this))
+	UParkLinkSubsystem* Subsystem = UParkLinkSubsystem::Get(this);
+	AParkLinkSensorBase* Sensor = Subsystem ? Subsystem->FindSensor(Alarm.DeviceId) : nullptr;
+	if (!Sensor)
 	{
-		FocusSensor(Subsystem->FindSensor(Alarm.DeviceId));
+		return;
+	}
+	if (!bWalkMode)
+	{
+		FocusSensor(Sensor); // switch floor + fly the camera there
+	}
+	// Nearest CCTV turns to the incident and its feed opens.
+	if (AParkLinkCCTV* Camera = FindNearestCamera(Sensor->GetActorLocation(), Sensor->GetFloorId()))
+	{
+		OpenFeed(Camera, true, Sensor->GetActorLocation());
+		FeedReason = FString::Printf(TEXT("%s alarm at %s"), Alarm.Reason == TEXT("co_high") ? TEXT("CO") : TEXT("PANIC"), *Alarm.DeviceId);
+		FeedAlarmDevice = Alarm.DeviceId;
 	}
 }
+
+void AParkLinkPlayerController::HandleAlarmCleared(const FParkLinkAlarm& Alarm)
+{
+	if (!FeedAlarmDevice.IsEmpty() && Alarm.DeviceId == FeedAlarmDevice)
+	{
+		CloseFeed();
+	}
+}
+
+void AParkLinkPlayerController::HandleSensorSelected(AParkLinkSensorBase* Sensor)
+{
+	if (AParkLinkCCTV* Camera = Cast<AParkLinkCCTV>(Sensor))
+	{
+		OpenFeed(Camera, false, FVector::ZeroVector); // clicking a camera shows what it sees
+	}
+	else if (!Sensor && FeedAlarmDevice.IsEmpty())
+	{
+		CloseFeed();
+	}
+}
+
+// --------------------------------------------------------------------- CCTV feed
+
+AParkLinkCCTV* AParkLinkPlayerController::FindNearestCamera(const FVector& Location, const FString& FloorId) const
+{
+	UParkLinkSubsystem* Subsystem = UParkLinkSubsystem::Get(this);
+	AParkLinkCCTV* Best = nullptr;
+	float BestDistance = BIG_NUMBER;
+	for (AParkLinkSensorBase* Sensor : Subsystem ? Subsystem->GetSensors() : TArray<AParkLinkSensorBase*>())
+	{
+		AParkLinkCCTV* Camera = Cast<AParkLinkCCTV>(Sensor);
+		if (Camera && (FloorId.IsEmpty() || Camera->GetFloorId() == FloorId))
+		{
+			const float Distance = FVector::DistSquared(Camera->GetActorLocation(), Location);
+			if (Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				Best = Camera;
+			}
+		}
+	}
+	return Best;
+}
+
+void AParkLinkPlayerController::OpenFeed(AParkLinkCCTV* Camera, bool bAimAtTarget, FVector Target)
+{
+	if (!Camera)
+	{
+		return;
+	}
+	if (FeedCamera.IsValid() && FeedCamera.Get() != Camera)
+	{
+		FeedCamera->StopFeed();
+	}
+	FeedCamera = Camera;
+	FeedReason.Reset();
+	FeedAlarmDevice.Reset();
+	Camera->StartFeed(bAimAtTarget, Target);
+}
+
+void AParkLinkPlayerController::CloseFeed()
+{
+	if (FeedCamera.IsValid())
+	{
+		FeedCamera->StopFeed();
+	}
+	FeedCamera.Reset();
+	FeedReason.Reset();
+	FeedAlarmDevice.Reset();
+}
+
+// --------------------------------------------------------------------- Find My Car
+
+void AParkLinkPlayerController::TickPlateTyping()
+{
+	static const TCHAR* Letters = TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+	static const TCHAR* DigitKeys[10] = { TEXT("Zero"), TEXT("One"), TEXT("Two"), TEXT("Three"), TEXT("Four"), TEXT("Five"), TEXT("Six"), TEXT("Seven"), TEXT("Eight"), TEXT("Nine") };
+	static const TCHAR* NumPadKeys[10] = { TEXT("NumPadZero"), TEXT("NumPadOne"), TEXT("NumPadTwo"), TEXT("NumPadThree"), TEXT("NumPadFour"), TEXT("NumPadFive"), TEXT("NumPadSix"), TEXT("NumPadSeven"), TEXT("NumPadEight"), TEXT("NumPadNine") };
+
+	if (WasInputKeyJustPressed(EKeys::Escape))
+	{
+		bTypingPlate = false;
+		PlateInput.Reset();
+		return;
+	}
+	if (WasInputKeyJustPressed(EKeys::Enter))
+	{
+		bTypingPlate = false;
+		FindCar(PlateInput.IsEmpty() ? ExamplePlate : PlateInput); // empty Enter = try the hint
+		return;
+	}
+	if (WasInputKeyJustPressed(EKeys::BackSpace) && PlateInput.Len() > 0)
+	{
+		PlateInput.LeftChopInline(1);
+	}
+	if (PlateInput.Len() >= 10)
+	{
+		return;
+	}
+	for (int32 Index = 0; Letters[Index]; ++Index)
+	{
+		const TCHAR Letter[2] = { Letters[Index], 0 };
+		if (WasInputKeyJustPressed(FKey(Letter)))
+		{
+			PlateInput.AppendChar(Letters[Index]);
+		}
+	}
+	for (int32 Digit = 0; Digit < 10; ++Digit)
+	{
+		if (WasInputKeyJustPressed(FKey(DigitKeys[Digit])) || WasInputKeyJustPressed(FKey(NumPadKeys[Digit])))
+		{
+			PlateInput.AppendChar(TEXT('0') + Digit);
+		}
+	}
+	if (WasInputKeyJustPressed(EKeys::Hyphen) || WasInputKeyJustPressed(EKeys::Subtract) || WasInputKeyJustPressed(EKeys::SpaceBar))
+	{
+		PlateInput.AppendChar(TEXT('-'));
+	}
+}
+
+FString AParkLinkPlayerController::PickExamplePlate(const FString& PreferFloor) const
+{
+	UParkLinkSubsystem* Subsystem = UParkLinkSubsystem::Get(this);
+	if (!Subsystem)
+	{
+		return FString();
+	}
+	TArray<FParkLinkDeviceState> Bays = Subsystem->GetDevices(ParkLinkDeviceTypes::ParkingBay, PreferFloor);
+	Bays.RemoveAll([](const FParkLinkDeviceState& Bay) { return !Bay.IsOccupied() || Bay.Plate.IsEmpty(); });
+	return Bays.Num() > 0 ? Bays[FMath::RandRange(0, Bays.Num() - 1)].Plate : FString();
+}
+
+bool AParkLinkPlayerController::FindCar(const FString& InPlate)
+{
+	ClearFindCar();
+	const FString Plate = InPlate.TrimStartAndEnd().ToUpper();
+	UParkLinkSubsystem* Subsystem = UParkLinkSubsystem::Get(this);
+	FParkLinkDeviceState BayState;
+	if (Plate.IsEmpty() || !Subsystem || !Subsystem->FindBayByPlate(Plate, BayState))
+	{
+		FindCarMessage = FString::Printf(TEXT("%s is not parked here"), *Plate);
+		bFindCarFound = false;
+		int32 Matches = 0;
+		if (Subsystem)
+		{
+			for (const FParkLinkDeviceState& Bay : Subsystem->GetDevices(ParkLinkDeviceTypes::ParkingBay, FString()))
+			{
+				if (Bay.Plate.Contains(Plate) || Plate.Contains(Bay.Plate.IsEmpty() ? TEXT("#") : Bay.Plate))
+				{
+					UE_LOG(LogParkLink, Warning, TEXT("FindCar: near match %s status=%s plate='%s'"), *Bay.DeviceId, *Bay.Status, *Bay.Plate);
+					++Matches;
+				}
+			}
+		}
+		UE_LOG(LogParkLink, Warning, TEXT("FindCar: '%s' (len %d) not found, %d near matches"), *Plate, Plate.Len(), Matches);
+		return false;
+	}
+	AParkLinkParkingBay* Bay = Cast<AParkLinkParkingBay>(Subsystem->FindSensor(BayState.DeviceId));
+	if (!Bay)
+	{
+		FindCarMessage = FString::Printf(TEXT("%s is in %s (no 3D bay)"), *Plate, *BayState.DeviceId);
+		bFindCarFound = false;
+		return false;
+	}
+
+	Bay->SetHighlighted(true);
+	HighlightedBay = Bay;
+	AParkLinkLayoutBuilder* Builder = AParkLinkLayoutBuilder::Find(this);
+	if (Builder)
+	{
+		if (!RouteLine)
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			RouteLine = GetWorld()->SpawnActor<AParkLinkRouteLine>(AParkLinkRouteLine::StaticClass(), FTransform::Identity, Params);
+		}
+		if (RouteLine)
+		{
+			RouteLine->SetRoute(Builder->GetRouteTo(Bay->GetActorLocation()));
+		}
+	}
+	const FString FloorName = Builder ? Builder->GetFloorDisplayName(Bay->GetFloorId()) : Bay->GetFloorId();
+	FindCarMessage = FString::Printf(TEXT("%s  >  bay %s, %s"), *Plate, *Bay->DeviceId, *FloorName);
+	bFindCarFound = true;
+	FocusSensor(Bay); // orbit view: switch floor and fly there (no-op in walk mode)
+	return true;
+}
+
+void AParkLinkPlayerController::ClearFindCar()
+{
+	if (HighlightedBay.IsValid())
+	{
+		HighlightedBay->SetHighlighted(false);
+	}
+	HighlightedBay.Reset();
+	if (RouteLine)
+	{
+		RouteLine->ClearRoute();
+	}
+	FindCarMessage.Reset();
+	bFindCarFound = false;
+}
+
 
 void AParkLinkPlayerController::HandleDeviceUpdated(const FParkLinkDeviceState& State)
 {
@@ -324,18 +587,20 @@ namespace ParkLinkTour
 	};
 
 	// Keep in sync with Tools/record_demo.ps1 (simulator keys: c at 15, o at 53, r at 65, p at 94, r at 106).
+	// Keep in sync with Tools/record_demo.ps1 (simulator keys: c at 15, o at 53, r at 66, p at 109, r at 122).
 	const FStep Steps[] = {
 		{ 0.f,   TEXT("Live digital twin of a 2-floor mall car park: 120 bays, every sensor streaming live") },
 		{ 14.f,  TEXT("A car arrives: the LPR camera reads its plate and the barrier opens") },
 		{ 21.f,  TEXT("The car parks and its bay turns red the moment the sensor reports it") },
 		{ 34.f,  TEXT("Free spaces per floor update in real time") },
 		{ 42.f,  TEXT("Switch floors: Basement 1") },
-		{ 52.f,  TEXT("CO level spikes: the alarm fires and the camera flies straight to the sensor") },
-		{ 66.f,  TEXT("Walk inside the building: the same live data, first person") },
-		{ 80.f,  TEXT("Down to Basement 1") },
-		{ 92.f,  TEXT("Panic button pressed: instant alert and location") },
-		{ 106.f, TEXT("Any hardware plugs in: sensors > MQTT > ParkLink bridge > Unreal") },
-		{ 122.f, nullptr }, // end
+		{ 52.f,  TEXT("CO spike: alarm, the camera flies to the sensor and the nearest CCTV turns to it") },
+		{ 67.f,  TEXT("Find My Car: type a plate and get the bay plus the route from the entrance") },
+		{ 82.f,  TEXT("Walk inside the building: the same live data, first person") },
+		{ 96.f,  TEXT("Down to Basement 1") },
+		{ 108.f, TEXT("Panic button pressed: instant alert, location and live camera") },
+		{ 122.f, TEXT("Any hardware plugs in: sensors > MQTT > ParkLink bridge > Unreal") },
+		{ 138.f, nullptr }, // end
 	};
 }
 
@@ -387,6 +652,21 @@ void AParkLinkPlayerController::TickTour(float DeltaTime)
 		return;
 	}
 	TourTime += DeltaTime;
+
+	// Simulated typing in the Find My Car box.
+	if (!TourTypingTarget.IsEmpty())
+	{
+		TourTypingTime += DeltaTime;
+		const int32 Chars = FMath::Min(TourTypingTarget.Len(), FMath::FloorToInt(TourTypingTime / 0.22f));
+		PlateInput = TourTypingTarget.Left(Chars);
+		if (TourTypingTime > TourTypingTarget.Len() * 0.22f + 0.6f)
+		{
+			bTypingPlate = false;
+			const FString Plate = TourTypingTarget;
+			TourTypingTarget.Reset();
+			FindCar(Plate);
+		}
+	}
 	while (TourStep < UE_ARRAY_COUNT(ParkLinkTour::Steps) && TourTime >= ParkLinkTour::Steps[TourStep].Time)
 	{
 		RunTourStep(TourStep);
@@ -420,6 +700,8 @@ void AParkLinkPlayerController::RunTourStep(int32 Step)
 	switch (Step)
 	{
 	case 0: // overview of the ground floor, slowly circling
+		ClearFindCar();
+		CloseFeed();
 		if (OrbitPawn)
 		{
 			OrbitPawn->SetViewYaw(-20.f);
@@ -442,13 +724,24 @@ void AParkLinkPlayerController::RunTourStep(int32 Step)
 	case 4:
 		ShowFloorOverview(Bottom, true);
 		break;
-	case 5: // CO alarm arrives from the simulator; HandleAlarm flies the camera there
+	case 5: // CO alarm arrives from the simulator; HandleAlarm flies the camera there and opens the CCTV feed
 		if (OrbitPawn)
 		{
 			OrbitPawn->bAutoOrbit = false;
 		}
 		break;
-	case 6: // walk mode from the entrance of the top floor
+	case 6: // Find My Car: "type" a plate parked on the lowest floor so the route goes down the ramp
+		CloseFeed();
+		TourTypingTarget = PickExamplePlate(Bottom);
+		if (TourTypingTarget.IsEmpty())
+		{
+			TourTypingTarget = PickExamplePlate(FString());
+		}
+		TourTypingTime = 0.f;
+		bTypingPlate = !TourTypingTarget.IsEmpty();
+		PlateInput.Reset();
+		break;
+	case 7: // walk mode from the entrance of the top floor (the route stays on the floor)
 		if (Subsystem)
 		{
 			Subsystem->SelectSensor(nullptr);
@@ -468,22 +761,24 @@ void AParkLinkPlayerController::RunTourStep(int32 Step)
 			Walker->SetAutoWalk(true, GetControlRotation().Yaw);
 		}
 		break;
-	case 7:
+	case 8:
 		GoToFloor(Bottom);
 		if (Walker)
 		{
 			Walker->SetAutoWalk(true, GetControlRotation().Yaw);
 		}
 		break;
-	case 8: // back to the orbit view; the panic alarm from the simulator flies the camera
+	case 9: // back to the orbit view; the panic alarm from the simulator flies the camera + opens the feed
 		if (Walker)
 		{
 			Walker->SetAutoWalk(false, 0.f);
 		}
 		SetWalkMode(false);
+		ClearFindCar();
 		ShowFloorOverview(Top, false);
 		break;
-	case 9:
+	case 10:
+		CloseFeed();
 		ShowFloorOverview(Top, true);
 		break;
 	default:

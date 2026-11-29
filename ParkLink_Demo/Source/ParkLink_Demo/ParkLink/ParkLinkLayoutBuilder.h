@@ -185,6 +185,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ParkLink|Floors")
 	FVector GetNearestAislePoint(const FVector& WorldLocation) const;
 
+	/** Driving route from the entrance (after the gates) to a world location, e.g. a bay:
+	 *  along the side lane and aisles, down the ramp(s) for lower floors. World points, just above the floor. */
+	UFUNCTION(BlueprintPure, Category = "ParkLink|Floors")
+	TArray<FVector> GetRouteTo(const FVector& TargetWorld) const;
+
 	/** Which floor a world Z belongs to. */
 	UFUNCTION(BlueprintPure, Category = "ParkLink|Floors")
 	FString GetFloorAtHeight(float WorldZ) const;

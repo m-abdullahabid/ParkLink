@@ -709,3 +709,84 @@ FString AParkLinkLayoutBuilder::GetFloorAtHeight(float WorldZ) const
 	}
 	return Best;
 }
+
+TArray<FVector> AParkLinkLayoutBuilder::GetRouteTo(const FVector& TargetWorld) const
+{
+	TArray<FVector> Route;
+	const TArray<const FParkLinkFloorLayout*> Sorted = GetFloorsBottomToTop();
+	const FParkLinkFloorLayout* Target = FindFloor(GetFloorAtHeight(TargetWorld.Z));
+	if (!Target || Sorted.Num() == 0)
+	{
+		return Route;
+	}
+	// Entrance floor = the one with gates (else the top floor).
+	const FParkLinkFloorLayout* const* GateIt = Sorted.FindByPredicate([](const FParkLinkFloorLayout* F) { return F->bHasGates; });
+	const FParkLinkFloorLayout* Gate = GateIt ? *GateIt : Sorted.Last();
+
+	const FTransform& Xf = GetActorTransform();
+	const float Lift = 4.f;
+	auto Add = [&Route, &Xf](const FParkLinkFloorLayout* Floor, float X, float Y, float Z = 4.f /* just above the paint */)
+	{
+		Route.Add(Xf.TransformPosition(Floor->Offset + FVector(X, Y, Z)));
+	};
+	auto NearestAisleY = [this](const FParkLinkFloorLayout* Floor, float LocalY)
+	{
+		const int32 Aisles = FMath::Max(1, FMath::DivideAndRoundUp(GetRowCount(*Floor), 2));
+		float Best = GetAisleY(0);
+		for (int32 Aisle = 1; Aisle < Aisles; ++Aisle)
+		{
+			if (FMath::Abs(GetAisleY(Aisle) - LocalY) < FMath::Abs(Best - LocalY))
+			{
+				Best = GetAisleY(Aisle);
+			}
+		}
+		return Best;
+	};
+
+	const FVector TargetLocal = Xf.InverseTransformPosition(TargetWorld) - Target->Offset;
+	const float TargetAisleY = NearestAisleY(Target, TargetLocal.Y);
+
+	// Start just past the entry barrier, on the main aisle.
+	const FBox GateBays = GetFloorBayBox(*Gate);
+	const float LeftLane = GateBays.Min.X - 250.f;
+	Add(Gate, GateBays.Min.X - Margin * 0.5f + 120.f, GetAisleY(0));
+
+	// Walk down floor by floor through the ramps until we reach the target floor.
+	const int32 GateIndex = Sorted.Find(Gate);
+	const int32 TargetIndex = Sorted.Find(Target);
+	const FParkLinkFloorLayout* Current = Gate;
+	for (int32 Index = GateIndex; Index > TargetIndex && Index > 0; --Index)
+	{
+		const FParkLinkFloorLayout* Upper = Sorted[Index];
+		const FParkLinkFloorLayout* Lower = Sorted[Index - 1];
+		const FBox Ramp = GetRampBox(*Upper);
+		const float RampY = Ramp.GetCenter().Y;
+		const FBox LowerBays = GetFloorBayBox(*Lower);
+		Add(Upper, LeftLane, RampY);
+		Add(Upper, Ramp.Min.X, RampY);
+		const float Drop = Upper->Offset.Z - Lower->Offset.Z;
+		Add(Lower, Ramp.Max.X, RampY, Lift); // bottom of the ramp
+		Add(Lower, LowerBays.Max.X + 250.f, RampY);
+		Current = Lower;
+		(void)Drop;
+	}
+
+	if (Current == Gate)
+	{
+		// Same floor as the entrance: side lane, then along the bay's aisle.
+		if (!FMath::IsNearlyEqual(TargetAisleY, GetAisleY(0)))
+		{
+			Add(Gate, LeftLane, GetAisleY(0));
+			Add(Gate, LeftLane, TargetAisleY);
+		}
+	}
+	else
+	{
+		// Arrived from the ramp on the right-hand lane.
+		const FBox Bays = GetFloorBayBox(*Current);
+		Add(Current, Bays.Max.X + 250.f, TargetAisleY);
+	}
+	Add(Target, TargetLocal.X, TargetAisleY);
+	Add(Target, TargetLocal.X, TargetLocal.Y);
+	return Route;
+}

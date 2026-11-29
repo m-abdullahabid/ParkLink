@@ -101,6 +101,7 @@ AParkLinkParkingBay::AParkLinkParkingBay()
 	StatusLight->SetIntensity(StatusLightIntensity);
 	StatusLight->SetAttenuationRadius(250.f);
 	OkColor = FreeColor;
+	bShowAlarmPulse = false; // overstays are quiet: amber lamp only
 	LabelWorldSize = 30.f;
 	LabelMaxScale = 2.5f; // 120 bay numbers: keep them small from far away
 

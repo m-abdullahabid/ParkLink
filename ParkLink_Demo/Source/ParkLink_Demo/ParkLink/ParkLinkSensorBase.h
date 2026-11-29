@@ -62,6 +62,21 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ParkLink|Components")
 	TObjectPtr<UTextRenderComponent> Label;
 
+	/** Translucent sphere that expands and fades around the device while it is in alarm. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ParkLink|Components")
+	TObjectPtr<UStaticMeshComponent> AlarmPulse;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Visuals")
+	bool bShowAlarmPulse = true;
+
+	/** Radius (cm) the pulse grows to. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Visuals")
+	float AlarmPulseRadius = 450.f;
+
+	/** Seconds per pulse wave. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Visuals")
+	float AlarmPulsePeriod = 1.6f;
+
 	/** Material for coloured parts. Needs a vector parameter named ColorParameterName. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ParkLink|Visuals")
 	TObjectPtr<UMaterialInterface> ColorMaterial;
@@ -195,4 +210,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UPrimitiveComponent>, TObjectPtr<UMaterialInstanceDynamic>> DynamicMaterials;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> AlarmPulseMaterial;
+
+	void UpdateAlarmPulse(float DeltaSeconds);
 };
